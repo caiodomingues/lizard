@@ -68,6 +68,7 @@ def places() -> List<&2, Place>:
    Place{".export/gen/", Layer.GameGen{}, False{}},
    Place{"Engine/Source/Editor/", Layer.Editor{}, True{}},
    Place{"Engine/Source/Programs/Export/", Layer.Export{}, True{}},
+   Place{"Engine/Source/Programs/release/", Layer.Tools{}, True{}},
    Place{"LAYERS.bend", Layer.Rules{}, True{}},
    Place{"Engine/Source/Programs/", Layer.Tools{}, False{}},
    Place{"node_modules/playwright-core/", Layer.Tools{}, False{}},   # Engine/Source/Programs/shot.ts's browser; a dev dependency, never ships
