@@ -107,6 +107,7 @@ tar -xzf lizard-engine-0.4.2.tar.gz
 export BEND_LIB="$PWD/lizard-engine-0.4.2"
 export PATH="$BEND_LIB/bin:$PATH"
 bend my-game.bend --check-only     # imports lizard-engine@0.4.2.0/...
+bun "$BEND_LIB"/0x*/Engine/Source/Programs/Export/cli.ts web --project my-game --engine lizard-engine@0.4.2.0/
 ```
 
 ## Limits now
@@ -114,11 +115,9 @@ bend my-game.bend --check-only     # imports lizard-engine@0.4.2.0/...
 - Dry runs only: no tag, no signature, no published release. `SHA256SUMS`
   proves an archive matches a rebuild, not who built it.
 - Bun is pinned, not shipped: using a release needs Bun 1.4.5 on `PATH`.
-- `bun run export web` refuses inside an installed release ("toolchain: Bend unknown"): it asks
-  `git describe` of `../bend` for Bend's version, and a release's `bend/` is not a git clone.
-- `check`, `dev` and `export` do not run inside an installed release while `BEND_LIB` is that
-  release: the script checker's drafts are in a folder whose name starts with `.`, which Bend
-  refuses inside its library. A game outside is not affected.
+- With `BEND_LIB` at an installed release, its tools check and export a game outside it
+  (`Engine/Docs/projects.md`), not its own samples: the script checker's drafts are in a folder whose
+  name starts with `.`, which Bend refuses inside its library.
 - No HLSL tools in releases: a project's HLSL shaders carry a diagnostic, not compiled code.
 - The package hash is taken over file bytes, as BendHub's formula is applied to text. They
   agree for every file that is valid UTF-8 with no byte order mark; the package holds binary

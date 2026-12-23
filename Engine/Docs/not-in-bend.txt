@@ -7,6 +7,7 @@ The engine follows the latest Bend:
         git -C ../bend pull --ff-only
   - the installed `bend` (~/.bend, used by `bun run check` and `bun run build`) is the latest
     release. Update it with `bend update`.
+    `bun run check --project` uses ../bend for everything, so a project's check needs no other Bend.
 
 Each entry below is something the engine needs from ../bend that the latest release does not
 have yet. When a release carries it, the entry is deleted.

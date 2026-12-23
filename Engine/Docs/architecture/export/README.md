@@ -271,7 +271,7 @@ All policy is in four Bend files: `contract`, `protocol`, `keys`, `service`. Add
 7. **Service policy (before Service mode).** Quotas and price, takedown and abuse reporting for strangers' pages on our domain, and account recovery.
 8. **The editor's Publish tab: where it goes.** The sketch makes it a fourth workspace tab after Scene, Animation and Shaders. It is new UI, so its placement needs a yes before it is built.
 9. **The mannequin's credit strings** (`Engine/Content/Mannequin/credit.bend`) are a small new file in `Engine/Content/Mannequin/`, which is Isabella's folder. OK to add it there, or should the credit stay only in `Engine/Source/Programs/Export/`?
-10. **Where creators' games live.** For creators outside the engine repo, `Engine/Source/Programs/Export/games.bend`'s exhaustive match becomes a `GAME.bend` in their repo. The protocol does not care. When?
+10. **Where creators' games live.** For creators outside the engine repo, `Engine/Source/Programs/Export/games.bend`'s exhaustive match becomes a `GAME.bend` in their repo. The protocol does not care. When? *Built (2026-12-22): one `GAME.bend` per project, the samples' too (`Engine/Docs/projects.md`).*
 
 ## Slice plan (one PR each, each passing `bun run check` and saying what was not tested)
 
