@@ -3,6 +3,7 @@
 # A project is a folder in Projects/:
 #
 #   Projects/<folder>/
+#     GAME.bend                   its name, its main scene and its starting camera
 #     scenes/<Scene>.bend         a scene's code: start() gives its actors, rules() what they do
 #     scenes/saved/<Scene>.bend   what the editor saved for it (Engine/Source/Runtime/Engine/Scene/save.bend)
 #     scripts/<Script>.bend       a component with state for each actor it is attached to
@@ -12,19 +13,21 @@
 #                                 (Engine/Source/Programs/project/registry.js writes it; not tracked)
 #
 # A project has any number of scenes, as a Unity or Godot project does; one is its main scene, the
-# one it opens with (Godot's application/run/main_scene), here main(). The engine (Engine/Source/Runtime/) and the
+# one it opens with (Godot's application/run/main_scene), its GAME.bend's main(). The engine (Engine/Source/Runtime/) and the
 # editor (Engine/Source/Editor/) are shared by every project.
 #
 # Why a written list of projects and not "every folder in Projects/": a Bend import is fixed, and a
 # project nobody imports does not exist for the compiler. The gain: one law checks every project's
 # main scene at once, and adding a project makes the compiler point at every match below that
 # misses it. Inside a project, its scenes and scripts are found by the registry, so a new scene or
-# script needs no line here.
+# script needs no line here. What one project is called, opens with and is seen from is written in
+# its GAME.bend only; this file asks it.
 #
 # Limits now:
 # - Which project opens is this file's open() (or the page's ?project=); there is no project
 #   picker in the editor.
 # - The build (bun run build) bundles every project listed here, the mannequin's skin with them.
+#   An exported game does not: it reads its own GAME.bend, and may not import this file (LAYERS.bend).
 #   Nothing from refs/ may ever be listed: refs/ is for third-party assets kept only for study,
 #   which never ship (Engine/Source/Programs/check.ts fails if anything outside refs/ imports from it).
 
@@ -39,6 +42,11 @@ import ./Engine/Source/Runtime/Scripting/script.bend as Script
 import ./Engine/Source/Runtime/Scripting/value.bend as Val
 import ./Engine/Source/Runtime/Scripting/attach.bend as At
 import ./Projects/prefabs.bend as Pre
+import ./Projects/water/GAME.bend as WaterG
+import ./Projects/character/GAME.bend as CharacterG
+import ./Projects/mannequin/GAME.bend as MannequinG
+import ./Projects/animation/GAME.bend as AnimationG
+import ./Projects/arena/GAME.bend as ArenaG
 import ./Projects/water/project_generated.bend as WaterP
 import ./Projects/character/project_generated.bend as CharacterP
 import ./Projects/mannequin/project_generated.bend as MannequinP
@@ -58,15 +66,15 @@ def open() -> Project: Animation{}
 def name(p: Project) -> String:
   match p:
     case Water{}:
-      "Water"
+      WaterG.name()
     case Character{}:
-      "Character"
+      CharacterG.name()
     case Mannequin{}:
-      "Mannequin"
+      MannequinG.name()
     case Animation{}:
-      "Animation"
+      AnimationG.name()
     case Arena{}:
-      "Arena"
+      ArenaG.name()
 
 def folder(p: Project) -> String:
   match p:
@@ -85,15 +93,15 @@ def folder(p: Project) -> String:
 def main(p: Project) -> String:
   match p:
     case Water{}:
-      "Water"
+      WaterG.main()
     case Character{}:
-      "Character"
+      CharacterG.main()
     case Mannequin{}:
-      "Mannequin"
+      MannequinG.main()
     case Animation{}:
-      "Animation"
+      AnimationG.main()
     case Arena{}:
-      "Arena"
+      ArenaG.main()
 
 def pick_project(c: Bool, a: Project, b: Project) -> Project:
   match c:
@@ -392,19 +400,19 @@ def to_mode(+p: Project, +x: Play.Session, +want: U32) -> Play.Session:
 
 # ---------- The camera ----------
 
-# Where the editor's camera starts: the whole Water, or a person up close.
+# Where the editor's camera starts.
 def camera(p: Project) -> Cam.Cam:
   match p:
     case Water{}:
-      Cam.start()
+      WaterG.camera()
     case Character{}:
-      Cam.close_up()
+      CharacterG.camera()
     case Mannequin{}:
-      Cam.close_up()
+      MannequinG.camera()
     case Animation{}:
-      Cam.close_up()
+      AnimationG.camera()
     case Arena{}:
-      Cam.start()
+      ArenaG.camera()
 
 def opening_camera() -> Cam.Cam:
   camera(open())
