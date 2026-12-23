@@ -16,6 +16,11 @@
 #   stowaways(files)     the files of a game's build whose layer never ships (export refuses them)
 #
 # The shell (Engine/Source/Programs/layers.ts) reads files and finds the imports; this file decides.
+# It names what is not in the repository too:
+#   game/<path>              a file of a project outside the engine (`check --project`, `export --project`)
+#   package/<name>/<path>    a file of a Bend package that is not the engine; an import of the engine
+#                            by its package is the engine's own path, so it answers for its layer
+#   ../<path>                anything else beside the repository; only Bend's loader may be reached
 #
 # Limits now:
 # - Imports are found as text (`import ./x.bend`, `from "x"`, `import("x")`, `src="x"`): an import
@@ -46,6 +51,10 @@ type Layer is Data:
   Layer.Docs{}              # Engine/Docs/, Engine/Docs/ARCHITECTURE.html, Engine/Docs/EXPORT.html
   Layer.Refs{}              # refs/                    third-party study material, never shipped
   Layer.Outside{}           # a path no place names
+  Layer.Game{}              # game/                    a project outside the engine
+  Layer.GameLaws{}          # game/ laws and proofs
+  Layer.Package{}           # package/                 a Bend package that is not the engine
+  Layer.Loader{}            # ../bend/                 Bend, beside the repository
 
 type Place is Data:
   Place{prefix: String, layer: Layer, typed: Bool}
@@ -76,7 +85,10 @@ def places() -> List<&2, Place>:
    Place{"Engine/Docs/", Layer.Docs{}, False{}},
    Place{"Engine/Docs/ARCHITECTURE.html", Layer.Docs{}, False{}},
    Place{"Engine/Docs/EXPORT.html", Layer.Docs{}, False{}},
-   Place{"refs/", Layer.Refs{}, False{}}]
+   Place{"refs/", Layer.Refs{}, False{}},
+   Place{"game/", Layer.Game{}, True{}},
+   Place{"package/", Layer.Package{}, False{}},
+   Place{"../bend/", Layer.Loader{}, False{}}]
 
 def Layers.choose(hit: Bool, +here: Layer, +rest: Layer) -> Layer:
   match hit:
@@ -93,7 +105,7 @@ def Layers.find(ps: List<&2, Place>, +path: String) -> Layer:
       Layers.choose(String.starts_with(path, prefix), layer, Layers.find(t, path))
 
 # A module's laws and proofs (LAWS.bend, PROOF.bend, beside the code they speak about) are
-# tests, wherever they sit; the mannequin's keep their own layer.
+# tests, wherever they sit; the mannequin's and a game's keep their own layer.
 def Layers.is_laws(+path: String) -> Bool:
   (String.eq(path, "LAWS.bend") || String.eq(path, "PROOF.bend")
     || String.ends_with(path, "/LAWS.bend") || String.ends_with(path, "/PROOF.bend"))
@@ -102,6 +114,8 @@ def Layers.as_laws(l: Layer) -> Layer:
   match l:
     case Layer.MannequinLaws{}:
       Layer.MannequinLaws{}
+    case Layer.Game{}:
+      Layer.GameLaws{}
     case _:
       Layer.Tests{}
 
@@ -175,6 +189,14 @@ def Layer.id(l: Layer) -> U32:
       18
     case Layer.Outside{}:
       19
+    case Layer.Game{}:
+      20
+    case Layer.GameLaws{}:
+      21
+    case Layer.Package{}:
+      22
+    case Layer.Loader{}:
+      23
 
 def Layer.name(l: Layer) -> String:
   match l:
@@ -218,6 +240,14 @@ def Layer.name(l: Layer) -> String:
       "refs"
     case Layer.Outside{}:
       "no layer (add the folder to LAYERS.bend places())"
+    case Layer.Game{}:
+      "a game"
+    case Layer.GameLaws{}:
+      "a game's laws"
+    case Layer.Package{}:
+      "a package"
+    case Layer.Loader{}:
+      "Bend's loader"
 
 # Whether a file of this layer may be inside a published game. Everything a game runs on ships;
 # tools, laws, originals and the editor never do.
@@ -230,7 +260,7 @@ def ships(l: Layer) -> Bool:
     case Layer.Project{}:
       True{}
     case Layer.Catalog{}:
-      True{}
+      False{}     # a game imports its own project; the list would bring every other one
     case Layer.Mannequin{}:
       True{}
     case Layer.MannequinLaws{}:
@@ -264,6 +294,14 @@ def ships(l: Layer) -> Bool:
       False{}
     case Layer.Outside{}:
       False{}
+    case Layer.Game{}:
+      True{}
+    case Layer.GameLaws{}:
+      False{}
+    case Layer.Package{}:
+      True{}
+    case Layer.Loader{}:
+      False{}
 
 def Layers.has(ls: List<&2, Layer>, +id: U32) -> Bool:
   match ls:
@@ -273,7 +311,8 @@ def Layers.has(ls: List<&2, Layer>, +id: U32) -> Bool:
       (U32.is_eq(Layer.id(l), id) || Layers.has(t, id))
 
 # What each layer may import (besides Base). Tools and tests may import anything but refs/;
-# refs/ may import anything, and nothing outside refs/ imports it.
+# refs/ may import anything, and nothing outside refs/ imports it. A game may import what a sample
+# may, but no sample; and packages, which the engine never does. No layer of the engine imports a game.
 def allowed(a: Layer) -> List<&2, Layer>:
   match a:
     case Layer.Engine{}:
@@ -299,26 +338,26 @@ def allowed(a: Layer) -> List<&2, Layer>:
     case Layer.UiKit{}:
       [Layer.UiKit{}]
     case Layer.GameGen{}:
-      [Layer.GameGen{}, Layer.Catalog{}, Layer.Project{}, Layer.Engine{}, Layer.Mannequin{},
+      [Layer.GameGen{}, Layer.Game{}, Layer.Project{}, Layer.Engine{}, Layer.Mannequin{},
        Layer.MannequinSource{}, Layer.Library{}, Layer.PlatWeb{}, Layer.UiKit{}]
     case Layer.Editor{}:
       [Layer.Editor{}, Layer.Engine{}, Layer.PlatWeb{}, Layer.Project{}, Layer.Catalog{},
        Layer.Mannequin{}, Layer.MannequinSource{}, Layer.Library{}, Layer.LibraryIndex{}, Layer.UiKit{}]
     case Layer.Export{}:
       [Layer.Export{}, Layer.Catalog{}, Layer.Project{}, Layer.Engine{}, Layer.Mannequin{},
-       Layer.Library{}, Layer.UiKit{}, Layer.Rules{}, Layer.Tools{}]
+       Layer.Library{}, Layer.UiKit{}, Layer.Rules{}, Layer.Tools{}, Layer.Loader{}]
     case Layer.Rules{}:
       []
     case Layer.Tools{}:
       [Layer.Engine{}, Layer.PlatWeb{}, Layer.Project{}, Layer.Catalog{}, Layer.Mannequin{},
        Layer.MannequinLaws{}, Layer.MannequinSource{}, Layer.Library{}, Layer.LibraryIndex{},
        Layer.LibrarySource{}, Layer.UiKit{}, Layer.GameGen{}, Layer.Editor{}, Layer.Export{},
-       Layer.Rules{}, Layer.Tools{}, Layer.Tests{}, Layer.Docs{}]
+       Layer.Rules{}, Layer.Tools{}, Layer.Tests{}, Layer.Docs{}, Layer.Loader{}]
     case Layer.Tests{}:
       [Layer.Engine{}, Layer.PlatWeb{}, Layer.Project{}, Layer.Catalog{}, Layer.Mannequin{},
        Layer.MannequinLaws{}, Layer.MannequinSource{}, Layer.Library{}, Layer.LibraryIndex{},
        Layer.LibrarySource{}, Layer.UiKit{}, Layer.GameGen{}, Layer.Editor{}, Layer.Export{},
-       Layer.Rules{}, Layer.Tools{}, Layer.Tests{}, Layer.Docs{}]
+       Layer.Rules{}, Layer.Tools{}, Layer.Tests{}, Layer.Docs{}, Layer.Loader{}]
     case Layer.Docs{}:
       [Layer.Docs{}]
     case Layer.Refs{}:
@@ -327,6 +366,14 @@ def allowed(a: Layer) -> List<&2, Layer>:
        Layer.LibrarySource{}, Layer.UiKit{}, Layer.GameGen{}, Layer.Editor{}, Layer.Export{},
        Layer.Rules{}, Layer.Tools{}, Layer.Tests{}, Layer.Docs{}, Layer.Refs{}]
     case Layer.Outside{}:
+      []
+    case Layer.Game{}:
+      [Layer.Game{}, Layer.Engine{}, Layer.Mannequin{}, Layer.Library{}, Layer.Package{}]
+    case Layer.GameLaws{}:
+      [Layer.GameLaws{}, Layer.Game{}, Layer.Engine{}, Layer.Mannequin{}, Layer.Library{}, Layer.Package{}]
+    case Layer.Package{}:
+      [Layer.Package{}]
+    case Layer.Loader{}:
       []
 
 def may_import(a: Layer, b: Layer) -> Bool:
@@ -345,7 +392,9 @@ def debts() -> List<&2, Debt>:
    Debt{"Projects/water/water.bend", "node_modules/bend-ui/TOKENS.bend",
      "the water's color is a Bend-UI token"},
    Debt{".export/gen/", "Engine/Source/Editor/defaults/ACCESSIBILITY.bend",
-     "every game reads the accessibility settings, which live in the editor's folder; they need a runtime home"}]
+     "every game reads the accessibility settings, which live in the editor's folder; they need a runtime home"},
+   Debt{"game/project_generated.bend", "Projects/prefabs.bend",
+     "a project's registry puts back the actors made in the editor, whose kinds sit beside the samples; they need a home that is not a sample's"}]
 
 def Debts.is(d: Debt, +from: String, +to: String) -> Bool:
   match d:
@@ -436,6 +485,20 @@ def Layers.name_of(+path: String) -> String:
 
 def placed(+path: String) -> Bool:
   Bool.not(U32.is_eq(Layer.id(layer_of(path)), 19))
+
+# The sides of a border the engine never crosses: a game and what is made for one.
+def Layer.is_games(l: Layer) -> Bool:
+  match l:
+    case Layer.Game{}:
+      True{}
+    case Layer.GameLaws{}:
+      True{}
+    case Layer.GameGen{}:
+      True{}
+    case Layer.Package{}:
+      True{}
+    case _:
+      False{}
 
 # Each debt as "from<TAB>to", so the check can tell a debt nothing uses any more.
 def Debts.line(d: Debt) -> String:

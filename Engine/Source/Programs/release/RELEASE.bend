@@ -17,11 +17,9 @@
 # - Bun is pinned, not shipped: a machine with another Bun version cannot build a release.
 # - Releases carry no HLSL tools (dxc, spirv-cross): they are hidden while the generated files
 #   are written, so the shader catalog does not depend on the build machine.
-# - `bun run export web` refuses inside an installed release ("toolchain: Bend unknown"): it asks
-#   `git describe` of ../bend, and a release's bend/ is not a git clone.
-# - The engine's own tools (check, dev, export) do not run inside an installed release while
-#   BEND_LIB is that release: the script checker's drafts are in a folder whose name starts with
-#   ".", which Bend refuses inside its library. A game outside is not affected.
+# - With BEND_LIB at an installed release, its tools check and export a game outside it
+#   (Engine/Docs/projects.md), not its own samples: the script checker's drafts are in a folder whose
+#   name starts with ".", which Bend refuses inside its library.
 # - The package hash is taken over file bytes. BendHub reads text: the two agree for every file
 #   that is valid UTF-8 with no byte order mark, so a release is not publishable on BendHub as is.
 # - JSON strings are escaped for `"` and `\` only: every value here is hex, digits or a path of

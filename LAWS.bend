@@ -45,3 +45,20 @@ law the_library_catalog_never_ships:
 
 law the_mannequin_laws_never_ship:
   {Ly.ships(Ly.Layer.MannequinLaws{}) == False{} : Bool}
+
+# LAW: the list of projects never ships, so a game cannot hold another project through it.
+law the_project_list_never_ships:
+  {Ly.ships(Ly.Layer.Catalog{}) == False{} : Bool}
+
+# LAW: no layer of the engine imports a game or a package.
+law the_engine_never_imports_a_game:
+  for a: Ly.Layer
+  {Bool.and(Bool.not(Ly.Layer.is_games(a)), (Ly.may_import(a, Ly.Layer.Game{}) || Ly.may_import(a, Ly.Layer.GameLaws{}) || Ly.may_import(a, Ly.Layer.Package{}))) == False{} : Bool}
+
+# LAW: a game outside the engine imports no sample, and neither do its laws.
+law a_game_never_imports_a_sample:
+  {(Ly.may_import(Ly.Layer.Game{}, Ly.Layer.Project{}) || Ly.may_import(Ly.Layer.GameLaws{}, Ly.Layer.Project{})) == False{} : Bool}
+
+# LAW: a game's laws may not reach the editor or the tools either.
+law a_games_laws_stay_with_the_game:
+  {(Ly.may_import(Ly.Layer.GameLaws{}, Ly.Layer.Editor{}) || Ly.may_import(Ly.Layer.GameLaws{}, Ly.Layer.Tools{})) == False{} : Bool}

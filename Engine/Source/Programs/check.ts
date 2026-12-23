@@ -12,6 +12,9 @@
 // 6. The driver: no JavaScript of Engine/Source/Runtime/Platform/Web/ writes the name of a shader's variable
 //    (LAYERS.bend's shader_name): the renderer names them, in Bend.
 //
+// With --project <dir> [--engine <prefix>], the check of one project instead: its own files, not the
+// engine's laws, types and tests again (Engine/Source/Programs/project/check.ts).
+//
 // Limits now:
 // - Step 6 reads the texts between quotes, outside comments; a name put together at run time is
 //   not seen.
@@ -21,6 +24,16 @@
 import { $ } from "bun";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { codeFiles, imports, rules } from "./layers";
+import { given } from "./project/place.js";
+
+try {
+  const { place, rest } = given(process.argv.slice(2));
+  if (rest.length) throw new Error("usage: bun run check [--project <dir> [--engine <prefix>]]");
+  if (place) process.exit(await (await import("./project/check")).checkProject(place) ? 0 : 1);
+} catch (e) {
+  console.error((e as Error).message);
+  process.exit(1);
+}
 
 // The shader catalog is written before the files are listed: Engine/Source/Editor/shaders/catalog_generated.bend
 // is Bend the editor imports, made from the projects' shader files, and a fresh clone has none.
@@ -55,6 +68,7 @@ await $`bun Engine/Source/Programs/test.ts`;
 await $`bun test Tests/tools/shader-catalog.test.js`;
 await $`bun test Tests/tools/script-check.test.ts`;
 await $`bun test Tests/tools/project-folder.test.ts`;
+await $`bun test Tests/tools/project-commands.test.ts`;
 
 // Study-only characters (refs/): their own laws, when there are any. Each has a PROOF.bend next to its generated skeleton.
 if (existsSync("refs")) {
@@ -76,10 +90,10 @@ for (const f of files) {
   }
 }
 // A debt nothing uses any more fails, so the list cannot rot. Debts from a generated game
-// (.export/gen/) are export's to check, on every build.
+// (.export/gen/) are export's to check, on every build, and a project's (game/) are its own check's.
 for (let l = L.debt_lines(); l.$ === "Con"; l = l.tail) {
   const [from, to] = l.head.split("\t");
-  if (from.startsWith(".export/")) continue;
+  if (from.startsWith(".export/") || from.startsWith("game/")) continue;
   if (![...owed.keys()].some((k) => k.startsWith(from) && k.endsWith(` -> ${to}`))) fails.push(`debt ${from} -> ${to} is paid: remove it from LAYERS.bend debts()`);
 }
 for (const [edge, why] of owed) console.log(`owed: ${edge} (${why})`);

@@ -149,6 +149,9 @@ function scanProject(directory, compile) {
   return { assets, diagnostics };
 }
 
+// One project's shaders, for export: nothing is written. (Engine/Source/Programs/project/place.js)
+export const projectShaders = (at) => scanProject(resolve(at.dir, "shaders"), compileHlsl);
+
 export function scanShaders(projects, compile = compileHlsl) {
   const catalog = Object.create(null);
   for (const project of readdirSync(projects, { withFileTypes: true })) {

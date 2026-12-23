@@ -8,6 +8,12 @@
 import Base
 import ../../Engine/Source/Programs/Export/contract.bend as Ex
 import ../../Engine/Source/Programs/Export/files.bend as F
+import ../../Projects/water/GAME.bend as WaterG
+import ../../Projects/water/project_generated.bend as WaterP
+import ../../Projects/character/GAME.bend as CharacterG
+import ../../Projects/character/project_generated.bend as CharacterP
+import ../../Projects/mannequin/GAME.bend as MannequinG
+import ../../Projects/mannequin/project_generated.bend as MannequinP
 
 type Check is Data:
   Check{name: String, ok: Bool}
@@ -100,29 +106,41 @@ def placed() -> List<&2, Ex.Entry>:
   F.entry("index.html", 400, 300, "s", F.entry("credits.html", 900, 500, "s",
     F.entry("_/chunk-22cryak6.js", 172188, 43941, "s", F.entry("a/skin-29mnqhsf.bin", 10, 5, "s", F.entries_none()))))
 
+def water() -> F.Game:
+  F.game("water", WaterG.name(), WaterG.main(), WaterP.opened(WaterG.main()), "../../../", "../../../", "../../../Projects/water/")
+
+def character() -> F.Game:
+  F.game("character", CharacterG.name(), CharacterG.main(), CharacterP.opened(CharacterG.main()), "../../../", "../../../", "../../../Projects/character/")
+
+# The mannequin as a project outside the engine names it: Bend by package, JavaScript by path.
+def mannequin() -> F.Game:
+  F.game("mannequin", MannequinG.name(), MannequinG.main(), MannequinP.opened(MannequinG.main()), "lizard-engine@0.4.2.0/", "../../../../lib/", "../../../")
+
 def files_checks() -> List<&2, Check>:
   [Check{"index.html is the page, credits.html a doc, what is in _/ code, what is in a/ an asset",
      (String.eq(role_name(F.role_of("index.html")), "page") && String.eq(role_name(F.role_of("credits.html")), "doc")
        && String.eq(role_name(F.role_of("_/chunk-5nmq0pr0.js")), "code") && String.eq(role_name(F.role_of("a/p_ism001_00-ph83475s.png")), "asset"))},
    Check{"a character build with its pages, _/ and a/ ships",
-     F.shipped(F.release(True{}, "character", placed(), True{}, F.tools("2.0.41", True{}, False{}, False{}), F.paths_none(), F.paths_none(), F.paths_none()))},
+     F.shipped(F.release(True{}, character(), placed(), True{}, F.tools("2.0.41", True{}, False{}, False{}), F.paths_none(), F.paths_none(), F.paths_none()))},
    Check{"a file beside the pages that is not a page refuses the build, and says which",
-     has(F.reasons_text(F.release(True{}, "character", F.entry("skin.bin", 10, 5, "s", placed()), True{}, F.tools("2.0.41", True{}, False{}, False{}), F.paths_none(), F.paths_none(), F.paths_none())),
+     has(F.reasons_text(F.release(True{}, character(), F.entry("skin.bin", 10, 5, "s", placed()), True{}, F.tools("2.0.41", True{}, False{}, False{}), F.paths_none(), F.paths_none(), F.paths_none())),
        "skin.bin: only pages may sit outside _/ and a/")},
    Check{"PNGs travel as they are; code and the skin's .bin travel gzipped",
      (Bool.not(F.compresses("a.png")) && F.compresses("chunk.js") && F.compresses("skin-29mnqhsf.bin"))},
    Check{"a PNG's wire size is its size; a chunk's is its gzip size",
      (U32.is_eq(load_of(F.entry("t.png", 597989, 597000, "s", F.entries_none())), 597989)
        && U32.is_eq(load_of(F.entry("c.js", 172188, 43941, "s", F.entries_none())), 43941))},
-   Check{"the four projects are games; another name is not",
-     (F.known("water") && F.known("character") && F.known("mannequin") && F.known("animation") && Bool.not(F.known("nonexistent")))},
    Check{"the mannequin's game imports its skin and textures; the arm's game imports none",
-     (has(F.entry_js("mannequin"), "Engine/Content/Mannequin/gen/skin.bin") && has(F.entry_js("mannequin"), "p_ism001_01.png")
-       && Bool.not(has(F.entry_js("character"), "skin.bin")))},
+     (has(F.entry_js(mannequin()), "Engine/Content/Mannequin/gen/skin.bin") && has(F.entry_js(mannequin()), "p_ism001_01.png")
+       && Bool.not(has(F.entry_js(character()), "skin.bin")))},
    Check{"the mannequin's credits page names it, its author and its license",
-     (has(F.credits_html("mannequin"), "Sora (Kingdom Hearts Melody of Memory)") && has(F.credits_html("mannequin"), "CC BY 4.0"))},
-   Check{"the generated game module opens the game it was made for",
-     has(F.game_module("water"), "P.preview(\"water\")")},
+     (has(F.credits_html(mannequin()), "Sora (Kingdom Hearts Melody of Memory)") && has(F.credits_html(mannequin()), "CC BY 4.0"))},
+   Check{"the generated game module opens its scene, and imports its own project only",
+     (has(F.game_module(water()), "Project.opened(\"Water\")") && has(F.game_module(water()), "import ../../../Projects/water/GAME.bend as Game\n")
+       && Bool.not(has(F.game_module(water()), "PROJECT.bend")))},
+   Check{"outside the engine, Bend names the engine by its package and JavaScript by its folder",
+     (has(F.game_module(mannequin()), "import lizard-engine@0.4.2.0/Engine/Source/Runtime/Play/play.bend as Play\n")
+       && has(F.entry_js(mannequin()), "from \"../../../../lib/Engine/Source/Runtime/Platform/Web/run.js\""))},
    Check{"the build folder is under .export",
      String.eq(F.folder("character"), ".export/web/character")}]
 
