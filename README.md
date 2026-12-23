@@ -100,7 +100,7 @@ Export the same scene with `bun run export web arena --scene Transform` and run 
 | `Engine/Source/Programs/Export/needs.bend`, `Engine/Source/Programs/Export/pages.bend`, `Engine/Source/Programs/Export/files.bend` | What a game takes from its scene (skins, shaders, credits); its two pages as Bend-UI trees written as static text; everything export writes and how it reads a build |
 | `Engine/Source/Programs/Export/web.ts`, `Engine/Source/Programs/Export/cli.ts` | `bun run export web <game>` builds `.export/web/<game>/` (`game.json` + `site/`: the pages, code in `site/_/`, assets in `site/a/`, both named by hash) or says why not; `bun run export serve <game>` plays it at localhost:3200. Only measures and writes: every decision is the Bend above |
 | `Engine/Source/Runtime/Platform/Web/run.js` | `runGame`: the game without the editor (draws the scene, the editor's frame rule and walking keys), the player's counterpart of `startEditor` |
-| `Engine/Docs/not-in-bend.txt` | What the engine's Bend (`../bend`) has that released Bend 2.0.40 does not, why, and how to set it up |
+| `Engine/Docs/not-in-bend.txt` | What the engine's Bend (`../bend`) has that released Bend does not, why, and how to set it up |
 | `Engine/Docs/barriers.md` | Limits that exist only on the web or only natively, and what the engine does about each |
 | `LAWS.bend`, `PROOF.bend` (in every module) | Each module keeps its laws beside its code; `bun run check` finds and proves every `PROOF.bend`. The root one holds the laws about projects and layers |
 | `Engine/Source/Editor/index.html`, `Engine/Source/Editor/main.js` | The engine's page: opens the project PROJECT.bend names |
