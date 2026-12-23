@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { checkScript } from "../../Engine/Source/Programs/script/check.ts";
 import { registryOf } from "../../Engine/Source/Programs/project/registry.js";
+import { place } from "../../Engine/Source/Programs/project/place.js";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const HEAD = "import Base\nimport ../../../Engine/Source/Runtime/Engine/Scene/scene.bend as S\n\n";
@@ -62,7 +63,7 @@ test("the registry leaves a script that does not compile out, and lists its prob
     writeFileSync(join(systems, "Zbroken.bend"), HEAD + START + "def update(+s: S.Scene, +dt: F32) -> S.Scene:\n  dt\n");
     writeFileSync(join(systems, "Zgood.bend"), GOOD);
     writeFileSync(join(scripts, "Legacy.bend"), GOOD);
-    const reg = await registryOf(project);
+    const reg = await registryOf(place(project));
     expect(reg.text).toContain("import ./scripts/Legacy.bend as System0");
     expect(reg.text).toContain("import ./systems/Zgood.bend as System1");
     expect(reg.text).not.toContain("Zbroken.bend");

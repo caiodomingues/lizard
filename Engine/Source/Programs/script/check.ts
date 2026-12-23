@@ -15,15 +15,17 @@
 // (Err.spn: the file's text, its namespace, and the offsets where the error begins and ends), which
 // the command only prints as text with no file name.
 //
-// The draft and the probe go in a unique Projects/<folder>/.checking-*/ folder at the depth
+// The draft and the probe go in a unique .checking-*/ folder of the project at the depth
 // of scripts/. Every relative import of the script (../../../Engine/Source/Runtime/..., ../messages.bend,
 // ../messages_generated.bend) resolves there as it does from scripts/. A name starting with "." is
 // not the project's: the registry, the Project window's list, the dev server's watcher and git leave
 // it out, as Unity ignores hidden files and folders.
 //
-//   checkScript(folder, name, text, kind)   the first problem, or null when the text checks;
-//                                           kind is "scripts" (attached, the default) or "systems"
-//   checkSaved(folder, name, kind)          the same, for the file on disk
+//   checkScript(project, name, text, kind)  the first problem, or null when the text checks;
+//                                           project is a folder of Projects/, or a project anywhere
+//                                           (Engine/Source/Programs/project/place.js); kind is
+//                                           "scripts" (attached, the default) or "systems"
+//   checkSaved(project, name, kind)         the same, for the file on disk
 //
 // A problem is { kind, line, col, len, text, where }:
 //   kind    what sort of error it is, from where Bend stopped (Engine/Source/Runtime/Scripting/problem.bend names
@@ -34,7 +36,8 @@
 //           least 1, never past its end, as Bend's own underline does)
 //   text    what is wrong, in one line: Bend's "expected ..., found ..." with the script's own
 //           names (S.Scene, not the module's path), without the list of the names in scope
-//   where   "" when the error is in the script, or the repository path of the module it is in
+//   where   "" when the error is in the script, or the path of the module it is in: in the
+//           repository, in the project, or in its package
 //
 // Limits now:
 // - Bend stops at its first error, so there is one problem at a time (Godot lists them all).
@@ -45,13 +48,15 @@
 // - Each thread runs one check at a time. The editor and the build worker use separate drafts.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { ROOT } from "../layers";
+import { engineImport, given, sample } from "../project/place.js";
 import { fieldsOf, hooksOf, stateCode } from "./shape.js";
 
 export type Kind = "syntax" | "import" | "type" | "shape" | "unfinished";
 export type Problem = { kind: Kind; line: number; col: number; len: number; text: string; where: string };
 export type Folder = "scripts" | "systems";
+export type Place = { dir: string; prefix: string; name: string; shown: string };
 
 const Bend = await import(join(ROOT, "..", "bend", "bend2", "bend.ts"));
 
@@ -85,11 +90,14 @@ const SHAPE: Record<string, string> = {
   "scripts.State": "type State is Data: with State{...} on the next line",
 };
 
+// How a file at the depth of scripts/ imports a file of the engine.
+type Engine = (path: string) => string;
+
 // The probe for a system.
-function systemProbe(name: string): string {
+function systemProbe(name: string, engine: Engine): string {
   return [
     "import Base",
-    "import ../../../Engine/Source/Runtime/Engine/Scene/scene.bend as S",
+    `import ${engine("Engine/Source/Runtime/Engine/Scene/scene.bend")} as S`,
     `import ./${name}.bend as Script`,
     "",
     "def Probe.start(+s: S.Scene) -> S.Scene:",
@@ -102,14 +110,14 @@ function systemProbe(name: string): string {
 }
 
 // The probe for an attached script: the registry's own code for it (Engine/Source/Programs/script/shape.js).
-function scriptProbe(name: string, fields: Array<{ name: string; kind: string }>, hooks: { has: (name: string) => boolean; declares: boolean; ticks: string[] }): string {
+function scriptProbe(name: string, engine: Engine, fields: Array<{ name: string; kind: string }>, hooks: { has: (name: string) => boolean; declares: boolean; ticks: string[] }): string {
   return [
     "import Base",
-    "import ../../../Engine/Source/Runtime/Scripting/game_object.bend as GameObject",
-    "import ../../../Engine/Source/Runtime/Scripting/script.bend as Script",
-    "import ../../../Engine/Source/Runtime/Scripting/value.bend as Val",
-    "import ../../../Engine/Source/Runtime/Engine/Lifecycle/lifecycle.bend as Life",
-    "import ../../../Engine/Source/Runtime/Engine/Lifecycle/tick_function.bend as Tick",
+    `import ${engine("Engine/Source/Runtime/Scripting/game_object.bend")} as GameObject`,
+    `import ${engine("Engine/Source/Runtime/Scripting/script.bend")} as Script`,
+    `import ${engine("Engine/Source/Runtime/Scripting/value.bend")} as Val`,
+    `import ${engine("Engine/Source/Runtime/Engine/Lifecycle/lifecycle.bend")} as Life`,
+    `import ${engine("Engine/Source/Runtime/Engine/Lifecycle/tick_function.bend")} as Tick`,
     `import ./${name}.bend as Script0`,
     "",
     stateCode("Script0", 0, fields, hooks),
@@ -150,19 +158,27 @@ function defPlace(text: string, def: string) {
   return place(text, m.index + m[0].length - def.length, m.index + m[0].length);
 }
 
-// A path on this machine, as a repository path.
-const local = (s: string) => s.split(ROOT.replaceAll("\\", "/") + "/").join("");
+// The paths on this machine in a message, as repository paths, or as paths of the project.
+const local = (s: string, at: Place) => s.split(ROOT.replaceAll("\\", "/") + "/").join("").split(at.dir + "/").join(at.shown + "/");
+
+// The path of a module an error is in, from its namespace: the path from the draft's folder, or
+// 0x<hash>/<path> for a file of a package.
+function moduleAt(ns: string, draft: string, at: Place): string {
+  if (/^0x[0-9a-f]+\//.test(ns)) return ns.slice(ns.indexOf("/") + 1) + ".bend";
+  const file = resolve(draft, ns + ".bend"), inside = relative(at.dir, file);
+  return inside.startsWith("..") ? relative(ROOT, file) : join(at.shown, inside);
+}
 
 // What is wrong, in one line: Bend's expected and found (err_show's, without the names in scope
 // and the place), written with the names of the file the error is in (its import aliases), and
 // Bend's hint for a do-block when it has one. Bend's other notes (Err.nte) are left out: today the
 // one there is tells the history of a change in Bend, not what is wrong in the script.
-function message(e: any): string {
+function message(e: any, at: Place): string {
   const file = e.spn?.file, bnd = Bend.ctx_scope(e.ctx);
   const show = (x: any) => Bend.expr_show(e.bok, x, bnd, file);
   const said = e.obs === undefined ? show(e.exp) : `expected ${show(e.exp)}, found ${show(e.obs)}`;
   const note = e.spn ? Bend.err_lost_type(e) ?? "" : "";
-  return local([said, note].filter((x) => x).join(". ").replace(/\s*\n\s*/g, " "));
+  return local([said, note].filter((x) => x).join(". ").replace(/\s*\n\s*/g, " "), at);
 }
 
 // The kind of an error Bend threw while reading the files (book_load): an import line, or the
@@ -172,12 +188,12 @@ function readKind(e: any): Kind {
   return /^(an import|no such file|a fresh alias)/.test(exp) ? "import" : "syntax";
 }
 
-function problemOf(e: any, kind: Kind, name: string, text: string, folder: string, kindOf: Folder, probe: string): Problem {
-  if (!e || e.$ !== "Err") return { kind, line: 0, col: 0, len: 0, text: local(String(e?.message ?? e).replace(/^Error:\s*/, "")), where: "" };
-  if (!e.spn) return { kind, line: 0, col: 0, len: 0, text: message(e), where: "" };
+function problemOf(e: any, kind: Kind, name: string, text: string, project: Place, draft: string, kindOf: Folder, probe: string): Problem {
+  if (!e || e.$ !== "Err") return { kind, line: 0, col: 0, len: 0, text: local(String(e?.message ?? e).replace(/^Error:\s*/, ""), project), where: "" };
+  if (!e.spn) return { kind, line: 0, col: 0, len: 0, text: message(e, project), where: "" };
   const f = e.spn.file;
   const at = place(f.str, e.spn.beg, e.spn.end);
-  if (f.ns === name) return { kind, ...at, text: message(e), where: "" };
+  if (f.ns === name) return { kind, ...at, text: message(e, project), where: "" };
   // The probe (the root, namespace ""): the script does not keep the shape the engine calls.
   if (f.ns === "") {
     const def = defAt(probe, at.line, kindOf);
@@ -187,28 +203,27 @@ function problemOf(e: any, kind: Kind, name: string, text: string, folder: strin
     const said = there.line ? `${def} must be ${what}` : `the script has no ${def}; it must have ${what}`;
     return { kind: "shape", ...there, text: `${said} (the engine calls it in Play)`, where: "" };
   }
-  // A module the script imports: its path in the repository.
-  const where = posix.normalize(posix.join("Projects", folder, ".checking", f.ns + ".bend"));
-  return { kind, ...at, text: message(e), where };
+  // A module the script imports.
+  return { kind, ...at, text: message(e, project), where: moduleAt(f.ns, draft, project) };
 }
 
 let queue: Promise<unknown> = Promise.resolve();
 
-async function checkNow(folder: string, name: string, text: string, kindOf: Folder): Promise<Problem | null> {
+async function checkNow(project: Place, name: string, text: string, kindOf: Folder): Promise<Problem | null> {
   let probe: string;
+  const engine: Engine = (path) => engineImport(project, kindOf, path);
   if (kindOf === "scripts") {
     const r = fieldsOf(text) as { fields?: Array<{ name: string; kind: string }>; error?: string; line?: number };
     if (r.error) {
       const at = r.line ? place(text, text.split("\n").slice(0, r.line - 1).join("\n").length + (r.line > 1 ? 1 : 0), text.length) : { line: 0, col: 0, len: 0 };
       return { kind: "shape", line: at.line, col: r.line ? 1 : 0, len: r.line ? Math.max(1, (text.split("\n")[r.line - 1] ?? "").length) : 0, text: r.error, where: "" };
     }
-    probe = scriptProbe(name, r.fields!, hooksOf(text));
+    probe = scriptProbe(name, engine, r.fields!, hooksOf(text));
   } else {
-    probe = systemProbe(name);
+    probe = systemProbe(name, engine);
   }
-  const project = join(ROOT, "Projects", folder);
-  mkdirSync(project, { recursive: true });
-  const dir = mkdtempSync(join(project, `.checking-${process.pid}-`));
+  mkdirSync(project.dir, { recursive: true });
+  const dir = mkdtempSync(join(project.dir, `.checking-${process.pid}-`));
   try {
     writeFileSync(join(dir, `${name}.bend`), text);
     writeFileSync(join(dir, `${name}.probe`), probe);
@@ -216,12 +231,12 @@ async function checkNow(folder: string, name: string, text: string, kindOf: Fold
     try {
       await Bend.book_load(book, join(dir, `${name}.probe`), "", new Map());
     } catch (e) {
-      return problemOf(e, readKind(e), name, text, folder, kindOf, probe);
+      return problemOf(e, readKind(e), name, text, project, dir, kindOf, probe);
     }
     try {
       Bend.book_valid(book);
     } catch (e) {
-      return problemOf(e, "type", name, text, folder, kindOf, probe);
+      return problemOf(e, "type", name, text, project, dir, kindOf, probe);
     }
     if (book.hols > 0) return { kind: "unfinished", line: 0, col: 0, len: 0, text: `${book.hols} hole${book.hols === 1 ? "" : "s"} (?) left in the code`, where: "" };
     return null;
@@ -230,22 +245,27 @@ async function checkNow(folder: string, name: string, text: string, kindOf: Fold
   }
 }
 
+const placed = (project: string | Place): Place => typeof project === "string" ? sample(project) : project;
+
 // Limit each thread to one Bend check at a time.
-export function checkScript(folder: string, name: string, text: string, kindOf: Folder = "scripts"): Promise<Problem | null> {
-  const run = queue.then(() => checkNow(folder, name, text, scriptContract(kindOf, text)));
+export function checkScript(project: string | Place, name: string, text: string, kindOf: Folder = "scripts"): Promise<Problem | null> {
+  const run = queue.then(() => checkNow(placed(project), name, text, scriptContract(kindOf, text)));
   queue = run.catch(() => {});
   return run;
 }
 
-export function checkSaved(folder: string, name: string, kindOf: Folder = "scripts"): Promise<Problem | null> {
-  return checkScript(folder, name, readFileSync(join(ROOT, "Projects", folder, kindOf, `${name}.bend`), "utf8"), kindOf);
+export function checkSaved(project: string | Place, name: string, kindOf: Folder = "scripts"): Promise<Problem | null> {
+  const at = placed(project);
+  return checkScript(at, name, readFileSync(join(at.dir, kindOf, `${name}.bend`), "utf8"), kindOf);
 }
 
-// `bun Engine/Source/Programs/script/check.ts <folder> <Name> [scripts|systems]`: checks the saved script, prints
-// the problem as JSON.
+// Checks a saved script and prints the problem as JSON:
+//   bun Engine/Source/Programs/script/check.ts <folder> <Name> [scripts|systems]
+//   bun Engine/Source/Programs/script/check.ts <Name> [scripts|systems] --project <dir> [--engine <prefix>]
 if (import.meta.main) {
-  const [folder, name, kindOf] = process.argv.slice(2);
-  const p = await checkSaved(folder!, name!, (kindOf as Folder) ?? "scripts");
+  const { place: at, rest } = given(process.argv.slice(2));
+  const [name, kindOf] = at ? rest : rest.slice(1);
+  const p = await checkSaved(at ?? rest[0]!, name!, (kindOf as Folder) ?? "scripts");
   console.log(JSON.stringify(p));
   process.exit(p ? 1 : 0);
 }

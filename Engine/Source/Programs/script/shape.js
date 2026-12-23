@@ -12,7 +12,7 @@
 //   stateCode(alias, k, fields, hooks)   the Bend that turns script k's State into a Value and back,
 //                        and calls its functions for the engine's scheduler
 //                        (Engine/Source/Runtime/Engine/Lifecycle/scheduler.bend)
-//   mailText(messages)   the project's messages_generated.bend: Mail.send, broadcast, received
+//   mailText(messages, engine)   the project's messages_generated.bend: Mail.send, broadcast, received
 //
 // Bend checks everything written here when the project compiles, and Engine/Source/Programs/script/check.ts checks
 // a script with this same code, so a field of a kind the engine cannot keep is an error in the
@@ -160,8 +160,9 @@ export function stateCode(alias, k, fields, hooks) {
   ].join("\n\n") + "\n";
 }
 
-// The project's messages_generated.bend: the typed side of messages for its scripts.
-export function mailText(messages) {
+// The project's messages_generated.bend: the typed side of messages for its scripts. engine(path)
+// is how that file imports a file of the engine.
+export function mailText(messages, engine) {
   const enc = messages.map((m) => {
     const xs = m.fields.map((_, i) => `a${i}`);
     return `    case Msg.${m.name}{${xs.join(", ")}}:\n      Val.Value.Rec{${list([str("$"), ...m.fields.map((f) => str(f.name))])}, ${list([`Val.Value.Text{${str(m.name)}}`, ...m.fields.map((f, i) => valueOf(f, xs[i]))])}}`;
@@ -178,11 +179,11 @@ export function mailText(messages) {
 #   received(game_object)             what the actor received since the last tick, as Got: from, message
 
 import Base
-import ../../Engine/Source/Runtime/Engine/Scene/id.bend as Id
-import ../../Engine/Source/Runtime/Core/vector.bend as V
-import ../../Engine/Source/Runtime/Scripting/value.bend as Val
-import ../../Engine/Source/Runtime/Scripting/message.bend as M
-import ../../Engine/Source/Runtime/Scripting/game_object.bend as GameObject
+import ${engine("Engine/Source/Runtime/Engine/Scene/id.bend")} as Id
+import ${engine("Engine/Source/Runtime/Core/vector.bend")} as V
+import ${engine("Engine/Source/Runtime/Scripting/value.bend")} as Val
+import ${engine("Engine/Source/Runtime/Scripting/message.bend")} as M
+import ${engine("Engine/Source/Runtime/Scripting/game_object.bend")} as GameObject
 import ./messages.bend as Msg
 
 type Got is Data:

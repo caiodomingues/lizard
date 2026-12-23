@@ -1,4 +1,5 @@
-// Each project's registry: its scenes and its scripts, as Bend (Projects/<name>/project_generated.bend).
+// Each project's registry: its scenes and its scripts, as Bend (Projects/<name>/project_generated.bend, or
+// project_generated.bend in the folder of a project outside the engine).
 //
 // A Bend import is fixed: a module nobody imports does not exist for the compiler, so a new scene or
 // script must be imported somewhere before it can open or run. Bevy has the same rule ("all systems
@@ -40,6 +41,8 @@
 //   in the server's output: its name becomes a Bend name.
 // - Every script is checked each time the registry is written (about a second each), as the
 //   engine it uses may have changed; nothing is cached.
+// - The editor's saved files (scenes/saved/) import the engine by the samples' relative paths
+//   (Engine/Source/Runtime/Engine/Scene/save.bend), so a project outside has none that compile.
 // - Scenes are not checked here: a scene that does not compile still stops the page.
 
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -47,6 +50,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { checkScript, scriptContract } from "../script/check.ts";
 import { fieldsOf, hooksOf, messagesOf, mailText, stateCode } from "../script/shape.js";
+import { engineImport, given, place } from "./place.js";
 
 // A Bend string literal (Bend's escapes: \n \t \r \0 \\ \' \" \u{...}).
 const bendString = (s) => '"' + [...s].map((c) => {
@@ -79,11 +83,11 @@ function byIndex(name, type, cases, none) {
 }
 
 // The project's scripts of one kind, each with its problem (null when it compiles).
-async function checked(dir, folder, location) {
+async function checked(at, location) {
   const out = [];
-  for (const n of names(join(dir, location), ".bend")) {
-    const text = readFileSync(join(dir, location, `${n}.bend`), "utf8");
-    out.push({ name: n, location, kind: scriptContract(location, text), text, problem: await checkScript(folder, n, text, location) });
+  for (const n of names(join(at.dir, location), ".bend")) {
+    const text = readFileSync(join(at.dir, location, `${n}.bend`), "utf8");
+    out.push({ name: n, location, kind: scriptContract(location, text), text, problem: await checkScript(at, n, text, location) });
   }
   return out;
 }
@@ -94,22 +98,23 @@ function problemText(name, p) {
 
 // The project's messages_generated.bend (Engine/Source/Programs/script/shape.js's mailText), from its messages.bend;
 // a messages.bend that cannot be read is a problem, as a script's is.
-function writeMail(dir) {
+function writeMail({ dir }, engine) {
   const src = join(dir, "messages.bend"), out = join(dir, "messages_generated.bend");
   if (!existsSync(src)) return null;
   const r = messagesOf(readFileSync(src, "utf8"));
   if (r.error) return { kind: "shape", line: 0, col: 0, len: 0, text: r.error, where: "" };
-  const text = mailText(r.messages);
+  const text = mailText(r.messages, engine);
   if (!existsSync(out) || readFileSync(out, "utf8") !== text) writeFileSync(out, text);
   return null;
 }
 
-// The registry's text, and the problems of the scripts it left out.
-export async function registryOf(dir) {
-  const folder = dir.split(/[\\/]/).filter(Boolean).pop();
+// The registry's text, and the problems of the scripts it left out, for a project (place.js).
+export async function registryOf(at) {
+  const { dir } = at;
+  const engine = (path) => engineImport(at, "", path);
   const scenes = names(join(dir, "scenes"), ".bend");
-  const mailProblem = writeMail(dir);
-  const all = [...await checked(dir, folder, "systems"), ...await checked(dir, folder, "scripts")];
+  const mailProblem = writeMail(at, engine);
+  const all = [...await checked(at, "systems"), ...await checked(at, "scripts")];
   const systems = all.filter((s) => s.kind === "systems" && !s.problem);
   systems.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   const scripts = all.filter((s) => s.kind === "scripts" && !s.problem).map((s) => ({ name: s.name, fields: fieldsOf(s.text).fields, hooks: hooksOf(s.text) }));
@@ -126,16 +131,16 @@ export async function registryOf(dir) {
 # def is.)
 
 import Base
-import ../../Engine/Source/Runtime/Engine/Scene/scene.bend as S
-import ../../Engine/Source/Runtime/Engine/Scene/save.bend as Save
-import ../../Engine/Source/Runtime/Scripting/rule.bend as R
-import ../../Engine/Source/Runtime/Scripting/problem.bend as Pb
-import ../../Engine/Source/Runtime/Scripting/game_object.bend as GameObject
-import ../../Engine/Source/Runtime/Scripting/script.bend as Script
-import ../../Engine/Source/Runtime/Scripting/value.bend as Val
-import ../../Engine/Source/Runtime/Engine/Lifecycle/lifecycle.bend as Life
-import ../../Engine/Source/Runtime/Engine/Lifecycle/tick_function.bend as Tick
-import ../prefabs.bend as Pre
+import ${engine("Engine/Source/Runtime/Engine/Scene/scene.bend")} as S
+import ${engine("Engine/Source/Runtime/Engine/Scene/save.bend")} as Save
+import ${engine("Engine/Source/Runtime/Scripting/rule.bend")} as R
+import ${engine("Engine/Source/Runtime/Scripting/problem.bend")} as Pb
+import ${engine("Engine/Source/Runtime/Scripting/game_object.bend")} as GameObject
+import ${engine("Engine/Source/Runtime/Scripting/script.bend")} as Script
+import ${engine("Engine/Source/Runtime/Scripting/value.bend")} as Val
+import ${engine("Engine/Source/Runtime/Engine/Lifecycle/lifecycle.bend")} as Life
+import ${engine("Engine/Source/Runtime/Engine/Lifecycle/tick_function.bend")} as Tick
+import ${engine("Projects/prefabs.bend")} as Pre
 `;
   scenes.forEach((n, i) => {
     t += `import ./scenes/${n}.bend as Scene${i}\n`;
@@ -271,7 +276,7 @@ def update(+s: S.Scene, +dt: F32) -> S.Scene:
 def problems() -> List<&2, Pb.Problem>:
   [${broken.map((s) => problemText(s.name, s.problem)).join(",\n   ")}]
 `;
-  return { text: t, problems: broken.map((s) => ({ folder, name: s.name, dir: s.location, ...s.problem })) };
+  return { text: t, problems: broken.map((s) => ({ project: at.shown, name: s.name, dir: s.location, ...s.problem })) };
 }
 
 // One problem, as the dev server's output and a failed build say it: the script, the kind of error
@@ -279,32 +284,43 @@ def problems() -> List<&2, Pb.Problem>:
 const KIND = { syntax: "Syntax error", import: "Import error", type: "Type error", shape: "Wrong shape", unfinished: "Unfinished code" };
 export function said(p) {
   const at = p.line ? ` on line ${p.line}, column ${p.col}` : "";
-  const file = p.dir ? `Projects/${p.folder}/${p.dir}/${p.name}.bend` : `Projects/${p.folder}/${p.name}.bend`;
+  const file = p.dir ? `${p.project}/${p.dir}/${p.name}.bend` : `${p.project}/${p.name}.bend`;
   return `${file} — ${KIND[p.kind] ?? "Type error"}${p.where ? ` in ${p.where}` : ""}${at}: ${p.text}`;
 }
 
-// Writes every project's registry. Says whether any changed (a scene, script or saved file came
-// or went, or a script began or stopped compiling), so the dev server knows the page's code must
-// be compiled again, and every script's problem.
-export async function writeRegistries(root = resolve("Projects")) {
-  let changed = false;
-  const problems = [];
-  for (const p of readdirSync(root).filter((d) => !d.startsWith(".") && statSync(join(root, d)).isDirectory()).sort()) {
-    const out = join(root, p, "project_generated.bend");
-    const reg = await registryOf(join(root, p));
-    problems.push(...reg.problems);
-    if (existsSync(out) && readFileSync(out, "utf8") === reg.text) continue;
-    changed = true;
-    writeFileSync(`${out}.${process.pid}.tmp`, reg.text);
+// Writes one project's registry (project_generated.bend, in its folder). Says whether it changed,
+// and every script's problem.
+export async function writeRegistry(at) {
+  const out = join(at.dir, "project_generated.bend");
+  const { text, problems } = await registryOf(at);
+  const changed = !existsSync(out) || readFileSync(out, "utf8") !== text;
+  if (changed) {
+    writeFileSync(`${out}.${process.pid}.tmp`, text);
     renameSync(`${out}.${process.pid}.tmp`, out);
   }
   for (const p of problems) console.error(`error: ${said(p)}`);
   return { changed, problems };
 }
 
-// As a command: a script that does not compile fails it (the build and the export stop).
+// Writes every sample's registry. Says whether any changed (a scene, script or saved file came
+// or went, or a script began or stopped compiling), so the dev server knows the page's code must
+// be compiled again, and every script's problem.
+export async function writeRegistries(root = resolve("Projects")) {
+  let changed = false;
+  const problems = [];
+  for (const p of readdirSync(root).filter((d) => !d.startsWith(".") && statSync(join(root, d)).isDirectory()).sort()) {
+    const one = await writeRegistry(place(join(root, p)));
+    changed ||= one.changed;
+    problems.push(...one.problems);
+  }
+  return { changed, problems };
+}
+
+// As a command, for every sample or for one project anywhere (--project <dir> [--engine <prefix>],
+// place.js): a script that does not compile fails it (the build and the export stop).
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { problems } = await writeRegistries();
+  const { place: at } = given(process.argv.slice(2));
+  const { problems } = at ? await writeRegistry(at) : await writeRegistries();
   if (problems.length) {
     console.error(`${problems.length} script${problems.length === 1 ? " does" : "s do"} not compile: fix ${problems.length === 1 ? "it" : "them"} before building.`);
     process.exit(1);

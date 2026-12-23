@@ -54,6 +54,7 @@ step("tests");
 await $`bun Engine/Source/Programs/test.ts`;
 await $`bun test Tests/tools/shader-catalog.test.js`;
 await $`bun test Tests/tools/script-check.test.ts`;
+await $`bun test Tests/tools/project-folder.test.ts`;
 
 // Study-only characters (refs/): their own laws, when there are any. Each has a PROOF.bend next to its generated skeleton.
 if (existsSync("refs")) {
